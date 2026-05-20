@@ -21,7 +21,6 @@ import {
   useRiveBoolean,
   useRiveFile,
   useRiveNumber,
-  useRiveString,
   useRiveTrigger,
   useViewModelInstance,
 } from '@rive-app/react-native';
@@ -30,28 +29,36 @@ import {
 const RIVE_VIEW_SCALE = 1.18;
 
 /** Nama artboard di Rive Editor (Hierarchy, ikon artboard) — harus sama persis, termasuk huruf besar/kecil. */
-const ARTBOARD_NAME = 'Main2';
+const ARTBOARD_NAME = 'main 2';
 
 const STATE_MACHINE_NAME = 'State Machine 1';
 
-const NUMBER_INPUT_VM_PATH = 'InputValueTreeHere';
-const TREE_NUMBER_VM_PATH = 'tree';
+const VISAME_CTRL_VM_PATH = 'visameCtrl';
 
-const TEXT_DIRECTION_VM_PATH = 'textDirection';
-const TEXT_SIZE_VM_PATH = 'textSize';
-const TEXT_INPUT_VM_PATH = 'textInput';
+/** Properti ViewModel number untuk viseme — nama harus sama persis dengan Rive Editor. */
+const VISEME_NUMBER_VM_PATHS = [
+  'viseme_MBP',
+  'viseme_FV',
+  'viseme_0',
+  'viseme_Ouw',
+  'viseme_E',
+  'viseme_A',
+  'viseme_AH',
+  'viseme_CHJ',
+  'viseme_CDGK',
+  'viseme_LDT',
+] as const;
 
 /** Trigger ViewModel — path harus sama persis dengan Rive Editor (huruf besar/kecil). */
 const EXTRA_VM_TRIGGERS: { path: string; label: string }[] = [
-  { path: 'idle', label: 'idle' },
-  { path: 'idle2', label: 'idle2' },
-  { path: 'sleep', label: 'sleep' },
-  { path: 'fishingIn', label: 'fishingin' },
-  { path: 'fishingOut', label: 'fishingOut' },
-  { path: 'playIdleWeaving', label: 'playIdleWeaving' },
-  { path: 'playWatering', label: 'playWatering' },
-  { path: 'playSowingSeeds', label: 'playSowingSeeds' },
-  { path: 'playCelebration', label: 'playCelebration' },
+  { path: 'trigger_curiousBad', label: 'curiousBad' },
+  { path: 'trigger_nodding', label: 'nodding' },
+  { path: 'trigger_raisingArms', label: 'raisingArms' },
+  { path: 'trigger_thumbsup', label: 'thumbsup' },
+  { path: 'trigger_wink', label: 'wink' },
+  { path: 'trigger_neutral', label: 'neutral' },
+  { path: 'trigger_idle', label: 'idle' },
+  { path: 'trigger_curious', label: 'curious' },
 ];
 
 type VmTriggerButtonProps = {
@@ -80,95 +87,123 @@ function VmTriggerButton({ path, label, disabled, viewModelInstance }: VmTrigger
   );
 }
 
+type VmNumberInputRowProps = {
+  path: string;
+  disabled: boolean;
+  viewModelInstance: Parameters<typeof useRiveNumber>[1];
+  riveViewRef: ReturnType<typeof useRive>['riveViewRef'];
+};
+
+function VmNumberInputRow({
+  path,
+  disabled,
+  viewModelInstance,
+  riveViewRef,
+}: VmNumberInputRowProps): React.ReactElement {
+  const { value: vmValue, error: vmError } = useRiveNumber(path, viewModelInstance);
+  const [draft, setDraft] = useState('');
+  const draftDirtyRef = useRef(false);
+
+  useEffect(() => {
+    if (draftDirtyRef.current) return;
+    if (vmValue === undefined || vmValue === null) return;
+    setDraft(String(vmValue));
+  }, [vmValue]);
+
+  useEffect(() => {
+    if (viewModelInstance != null) return;
+    draftDirtyRef.current = false;
+  }, [viewModelInstance]);
+
+  const commit = useCallback(() => {
+    const normalized = draft.trim().replace(',', '.');
+    if (normalized === '') return;
+    const n = Number(normalized);
+    if (!Number.isFinite(n)) return;
+
+    let applied = false;
+    if (viewModelInstance) {
+      const prop = viewModelInstance.numberProperty(path);
+      if (prop) {
+        if (typeof prop.set === 'function') {
+          prop.set(n);
+        } else {
+          prop.value = n;
+        }
+        applied = true;
+      }
+    }
+
+    if (!applied && riveViewRef) {
+      try {
+        riveViewRef.setNumberInputValue(path, n);
+      } catch {
+        /* properti VM saja, bukan input state machine */
+      }
+    }
+
+    riveViewRef?.playIfNeeded();
+    draftDirtyRef.current = false;
+    setDraft(String(n));
+  }, [draft, path, viewModelInstance, riveViewRef]);
+
+  return (
+    <View style={styles.numberRow}>
+      <Text style={styles.numberLabel}>{path}</Text>
+      {vmError ? (
+        <Text style={styles.numberError}>
+          ViewModel: {vmError.message} — coba cek nama properti / tipe (number) di Rive.
+        </Text>
+      ) : null}
+      <View style={styles.numberInputRow}>
+        <TextInput
+          value={draft}
+          onChangeText={(t) => {
+            draftDirtyRef.current = true;
+            setDraft(t);
+          }}
+          onSubmitEditing={commit}
+          editable={!disabled}
+          keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'decimal-pad'}
+          returnKeyType="done"
+          blurOnSubmit
+          placeholder="0"
+          placeholderTextColor="#64748b"
+          style={styles.numberInput}
+        />
+        <Pressable
+          onPress={commit}
+          disabled={disabled}
+          style={({ pressed }) => [
+            styles.okButton,
+            disabled && styles.buttonDisabled,
+            pressed && !disabled && styles.buttonPressed,
+          ]}
+        >
+          <Text style={styles.okButtonLabel}>OK</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 /** Log Metro + panel di layar. `false` untuk build rilis. */
 const SHOW_VM_DEBUG = __DEV__;
 
 export default function RiveScreenImpl(): React.ReactElement {
-  const { riveFile } = useRiveFile(require('../../assets/rive/chartreegrowupdate18.riv'));
+  const { riveFile } = useRiveFile(require('../../assets/rive/new_emma_angga_Demodev.riv'));
   const { setHybridRef, riveViewRef } = useRive();
   const { instance: viewModelInstance } = useViewModelInstance(riveViewRef);
 
-  const { value: riveNumberValue, error: numberVmError } = useRiveNumber(
-    NUMBER_INPUT_VM_PATH,
+  const { value: visameCtrlVm, error: visameCtrlError } = useRiveBoolean(
+    VISAME_CTRL_VM_PATH,
     viewModelInstance
   );
 
-  const { value: treeVmValue, error: treeVmError } = useRiveNumber(TREE_NUMBER_VM_PATH, viewModelInstance);
-
-  const { value: textDirectionVm, error: textDirectionError } = useRiveBoolean(
-    TEXT_DIRECTION_VM_PATH,
-    viewModelInstance
-  );
-  const { value: textSizeVm, error: textSizeError } = useRiveNumber(TEXT_SIZE_VM_PATH, viewModelInstance);
-  const { value: textInputVm, error: textInputError } = useRiveString(TEXT_INPUT_VM_PATH, viewModelInstance);
-
-  const [smNumberDebug, setSmNumberDebug] = useState<{
-    input?: number;
-    tree?: number;
-    error?: string;
-  }>({});
   const [viewModelNamesInFile, setViewModelNamesInFile] = useState<string[]>([]);
 
   const { trigger: firePlayIdleTalk } = useRiveTrigger('playIdleTalk', viewModelInstance);
   const { trigger: fireStopIdleTalk } = useRiveTrigger('stopIdleTalk', viewModelInstance);
-
-  const [numberDraft, setNumberDraft] = useState('');
-  /** True saat user sedang mengedit field — cegah sync dari Rive menimpa ketikan / tombol OK. */
-  const numberDraftDirtyRef = useRef(false);
-
-  const [treeDraft, setTreeDraft] = useState('');
-  const treeDraftDirtyRef = useRef(false);
-
-  const [textSizeDraft, setTextSizeDraft] = useState('');
-  const textSizeDraftDirtyRef = useRef(false);
-
-  const [textInputDraft, setTextInputDraft] = useState('');
-  const textInputDraftDirtyRef = useRef(false);
-
-  useEffect(() => {
-    if (numberDraftDirtyRef.current) return;
-    if (riveNumberValue === undefined || riveNumberValue === null) return;
-    setNumberDraft(String(riveNumberValue));
-  }, [riveNumberValue]);
-
-  useEffect(() => {
-    if (treeDraftDirtyRef.current) return;
-    if (treeVmValue === undefined || treeVmValue === null) return;
-    setTreeDraft(String(treeVmValue));
-  }, [treeVmValue]);
-
-  useEffect(() => {
-    if (textSizeDraftDirtyRef.current) return;
-    if (textSizeVm === undefined || textSizeVm === null) return;
-    setTextSizeDraft(String(textSizeVm));
-  }, [textSizeVm]);
-
-  /** Lepas blokir sync textSize setelah nilai VM menyamai draft (OK sempat kirim sebelum hook update). */
-  useEffect(() => {
-    if (textSizeVm === undefined || textSizeVm === null) return;
-    if (!textSizeDraftDirtyRef.current) return;
-    const raw = textSizeDraft.trim().replace(',', '.');
-    if (raw === '') return;
-    const parsed = Number(raw);
-    if (Number.isFinite(parsed) && parsed === textSizeVm) {
-      textSizeDraftDirtyRef.current = false;
-    }
-  }, [textSizeVm, textSizeDraft]);
-
-  useEffect(() => {
-    if (textInputDraftDirtyRef.current) return;
-    if (textInputVm === undefined || textInputVm === null) return;
-    setTextInputDraft(String(textInputVm));
-  }, [textInputVm]);
-
-  useEffect(() => {
-    if (viewModelInstance == null) {
-      numberDraftDirtyRef.current = false;
-      treeDraftDirtyRef.current = false;
-      textSizeDraftDirtyRef.current = false;
-      textInputDraftDirtyRef.current = false;
-    }
-  }, [viewModelInstance]);
 
   useEffect(() => {
     if (!riveFile || !SHOW_VM_DEBUG) return;
@@ -199,161 +234,17 @@ export default function RiveScreenImpl(): React.ReactElement {
   useEffect(() => {
     if (!SHOW_VM_DEBUG) return;
     console.log('[Rive VM]', {
-      InputValueTreeHere: riveNumberValue,
-      InputValueTreeHere_error: numberVmError?.message ?? null,
-      tree: treeVmValue,
-      tree_error: treeVmError?.message ?? null,
-      textDirection: textDirectionVm,
-      textDirection_error: textDirectionError?.message ?? null,
-      textSize: textSizeVm,
-      textSize_error: textSizeError?.message ?? null,
-      textInput: textInputVm,
-      textInput_error: textInputError?.message ?? null,
+      visameCtrl: visameCtrlVm,
+      visameCtrl_error: visameCtrlError?.message ?? null,
       vmReady: viewModelInstance != null,
       instanceName: viewModelInstance?.instanceName ?? null,
     });
-  }, [
-    SHOW_VM_DEBUG,
-    riveNumberValue,
-    numberVmError,
-    treeVmValue,
-    treeVmError,
-    textDirectionVm,
-    textDirectionError,
-    textSizeVm,
-    textSizeError,
-    textInputVm,
-    textInputError,
-    viewModelInstance,
-  ]);
+  }, [SHOW_VM_DEBUG, visameCtrlVm, visameCtrlError, viewModelInstance]);
 
-  useEffect(() => {
-    if (!SHOW_VM_DEBUG || !riveViewRef) return;
-    const id = setInterval(() => {
-      try {
-        setSmNumberDebug({
-          input: riveViewRef.getNumberInputValue(NUMBER_INPUT_VM_PATH),
-          tree: riveViewRef.getNumberInputValue(TREE_NUMBER_VM_PATH),
-          error: undefined,
-        });
-      } catch (e) {
-        setSmNumberDebug({
-          error: e instanceof Error ? e.message : String(e),
-        });
-      }
-    }, 1000);
-    return () => clearInterval(id);
-  }, [SHOW_VM_DEBUG, riveViewRef]);
-
-  const commitNumberToRive = useCallback(() => {
-    const normalized = numberDraft.trim().replace(',', '.');
-    if (normalized === '') return;
-    const n = Number(normalized);
-    if (!Number.isFinite(n)) return;
-
-    // useRiveNumber / useRiveProperty menulis lewat `property.value = …` — di runtime Nitro
-    // penulisan ke ViewModel number sering harus lewat `property.set(n)` + playIfNeeded().
-    let applied = false;
-    if (viewModelInstance) {
-      const prop = viewModelInstance.numberProperty(NUMBER_INPUT_VM_PATH);
-      if (prop) {
-        if (typeof prop.set === 'function') {
-          prop.set(n);
-        } else {
-          prop.value = n;
-        }
-        applied = true;
-      }
-    }
-
-    if (!applied && riveViewRef) {
-      riveViewRef.setNumberInputValue(NUMBER_INPUT_VM_PATH, n);
-    }
-
-    riveViewRef?.playIfNeeded();
-
-    numberDraftDirtyRef.current = false;
-    setNumberDraft(String(n));
-  }, [numberDraft, viewModelInstance, riveViewRef]);
-
-  const commitTreeToRive = useCallback(() => {
-    const normalized = treeDraft.trim().replace(',', '.');
-    if (normalized === '') return;
-    const n = Number(normalized);
-    if (!Number.isFinite(n)) return;
-
-    let applied = false;
-    if (viewModelInstance) {
-      const prop = viewModelInstance.numberProperty(TREE_NUMBER_VM_PATH);
-      if (prop) {
-        if (typeof prop.set === 'function') {
-          prop.set(n);
-        } else {
-          prop.value = n;
-        }
-        applied = true;
-      }
-    }
-
-    if (!applied && riveViewRef) {
-      riveViewRef.setNumberInputValue(TREE_NUMBER_VM_PATH, n);
-    }
-
-    riveViewRef?.playIfNeeded();
-
-    treeDraftDirtyRef.current = false;
-    setTreeDraft(String(n));
-  }, [treeDraft, viewModelInstance, riveViewRef]);
-
-  const commitTextSizeToRive = useCallback(() => {
-    const normalized = textSizeDraft.trim().replace(',', '.');
-    if (normalized === '') return;
-    const n = Number(normalized);
-    if (!Number.isFinite(n)) return;
-
-    if (viewModelInstance) {
-      const prop = viewModelInstance.numberProperty(TEXT_SIZE_VM_PATH);
-      if (prop) {
-        if (typeof prop.set === 'function') {
-          prop.set(n);
-        } else {
-          prop.value = n;
-        }
-      }
-    }
-    if (riveViewRef) {
-      try {
-        riveViewRef.setNumberInputValue(TEXT_SIZE_VM_PATH, n);
-      } catch {
-        /* boleh gagal jika textSize hanya properti VM, bukan input state machine */
-      }
-    }
-    riveViewRef?.playIfNeeded();
-    textSizeDraftDirtyRef.current = true;
-    setTextSizeDraft(String(n));
-  }, [textSizeDraft, viewModelInstance, riveViewRef]);
-
-  const commitTextInputToRive = useCallback(() => {
-    const s = textInputDraft;
-    if (viewModelInstance) {
-      const prop = viewModelInstance.stringProperty(TEXT_INPUT_VM_PATH);
-      if (prop) {
-        if (typeof prop.set === 'function') {
-          prop.set(s);
-        } else {
-          prop.value = s;
-        }
-      }
-    }
-    riveViewRef?.playIfNeeded();
-    textInputDraftDirtyRef.current = false;
-    setTextInputDraft(s);
-  }, [textInputDraft, viewModelInstance, riveViewRef]);
-
-  const onTextDirectionChange = useCallback(
+  const onVisameCtrlChange = useCallback(
     (next: boolean) => {
       if (!viewModelInstance) return;
-      const prop = viewModelInstance.booleanProperty(TEXT_DIRECTION_VM_PATH);
+      const prop = viewModelInstance.booleanProperty(VISAME_CTRL_VM_PATH);
       if (prop) {
         if (typeof prop.set === 'function') {
           prop.set(next);
@@ -403,163 +294,34 @@ export default function RiveScreenImpl(): React.ReactElement {
           showsVerticalScrollIndicator={false}
         >
         <View style={styles.numberRow}>
-          <Text style={styles.numberLabel}>{NUMBER_INPUT_VM_PATH}</Text>
-          {numberVmError ? (
-            <Text style={styles.numberError}>
-              ViewModel: {numberVmError.message} — coba cek nama properti / tipe (number) di Rive.
-            </Text>
-          ) : null}
-          <View style={styles.numberInputRow}>
-            <TextInput
-              value={numberDraft}
-              onChangeText={(t) => {
-                numberDraftDirtyRef.current = true;
-                setNumberDraft(t);
-              }}
-              onSubmitEditing={commitNumberToRive}
-              editable={vmReady}
-              keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'decimal-pad'}
-              returnKeyType="done"
-              blurOnSubmit
-              placeholder="0"
-              placeholderTextColor="#64748b"
-              style={styles.numberInput}
-            />
-            <Pressable
-              onPress={commitNumberToRive}
-              disabled={!vmReady}
-              style={({ pressed }) => [
-                styles.okButton,
-                !vmReady && styles.buttonDisabled,
-                pressed && vmReady && styles.buttonPressed,
-              ]}
-            >
-              <Text style={styles.okButtonLabel}>OK</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        <View style={styles.numberRow}>
-          <Text style={styles.numberLabel}>{TREE_NUMBER_VM_PATH}</Text>
-          {treeVmError ? (
-            <Text style={styles.numberError}>
-              ViewModel: {treeVmError.message} — coba cek nama properti / tipe (number) di Rive.
-            </Text>
-          ) : null}
-          <View style={styles.numberInputRow}>
-            <TextInput
-              value={treeDraft}
-              onChangeText={(t) => {
-                treeDraftDirtyRef.current = true;
-                setTreeDraft(t);
-              }}
-              onSubmitEditing={commitTreeToRive}
-              editable={vmReady}
-              keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'decimal-pad'}
-              returnKeyType="done"
-              blurOnSubmit
-              placeholder="0"
-              placeholderTextColor="#64748b"
-              style={styles.numberInput}
-            />
-            <Pressable
-              onPress={commitTreeToRive}
-              disabled={!vmReady}
-              style={({ pressed }) => [
-                styles.okButton,
-                !vmReady && styles.buttonDisabled,
-                pressed && vmReady && styles.buttonPressed,
-              ]}
-            >
-              <Text style={styles.okButtonLabel}>OK</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        <View style={styles.numberRow}>
-          <Text style={styles.numberLabel}>{TEXT_DIRECTION_VM_PATH}</Text>
-          {textDirectionError ? (
-            <Text style={styles.numberError}>VM: {textDirectionError.message}</Text>
+          <Text style={styles.numberLabel}>{VISAME_CTRL_VM_PATH}</Text>
+          {visameCtrlError ? (
+            <Text style={styles.numberError}>VM: {visameCtrlError.message}</Text>
           ) : null}
           <View style={styles.switchRow}>
-            <Text style={styles.switchCaption}>RTL / arah teks</Text>
+            <Text style={styles.switchCaption}>visameCtrl</Text>
             <Switch
-              value={textDirectionVm === true}
-              onValueChange={onTextDirectionChange}
+              value={visameCtrlVm === true}
+              onValueChange={onVisameCtrlChange}
               disabled={!vmReady}
               trackColor={{ false: '#334155', true: '#1d4ed8' }}
-              thumbColor={textDirectionVm === true ? '#f8fafc' : '#94a3b8'}
+              thumbColor={visameCtrlVm === true ? '#f8fafc' : '#94a3b8'}
               ios_backgroundColor="#334155"
             />
           </View>
         </View>
 
-        <View style={styles.numberRow}>
-          <Text style={styles.numberLabel}>{TEXT_SIZE_VM_PATH}</Text>
-          {textSizeError ? (
-            <Text style={styles.numberError}>VM: {textSizeError.message}</Text>
-          ) : null}
-          <View style={styles.numberInputRow}>
-            <TextInput
-              value={textSizeDraft}
-              onChangeText={(t) => {
-                textSizeDraftDirtyRef.current = true;
-                setTextSizeDraft(t);
-              }}
-              onSubmitEditing={commitTextSizeToRive}
-              editable={vmReady}
-              keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'decimal-pad'}
-              returnKeyType="done"
-              blurOnSubmit
-              placeholder="16"
-              placeholderTextColor="#64748b"
-              style={styles.numberInput}
-            />
-            <Pressable
-              onPress={commitTextSizeToRive}
+        <View style={styles.triggersSection}>
+          <Text style={styles.triggersSectionTitle}>Viseme (number)</Text>
+          {VISEME_NUMBER_VM_PATHS.map((path) => (
+            <VmNumberInputRow
+              key={path}
+              path={path}
               disabled={!vmReady}
-              style={({ pressed }) => [
-                styles.okButton,
-                !vmReady && styles.buttonDisabled,
-                pressed && vmReady && styles.buttonPressed,
-              ]}
-            >
-              <Text style={styles.okButtonLabel}>OK</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        <View style={styles.numberRow}>
-          <Text style={styles.numberLabel}>{TEXT_INPUT_VM_PATH}</Text>
-          {textInputError ? (
-            <Text style={styles.numberError}>VM: {textInputError.message}</Text>
-          ) : null}
-          <TextInput
-            value={textInputDraft}
-            onChangeText={(t) => {
-              textInputDraftDirtyRef.current = true;
-              setTextInputDraft(t);
-            }}
-            onSubmitEditing={commitTextInputToRive}
-            editable={vmReady}
-            multiline
-            returnKeyType="default"
-            blurOnSubmit
-            placeholder="Teks…"
-            placeholderTextColor="#64748b"
-            style={styles.textInputMultiline}
-          />
-          <Pressable
-            onPress={commitTextInputToRive}
-            disabled={!vmReady}
-            style={({ pressed }) => [
-              styles.okButtonWide,
-              !vmReady && styles.buttonDisabled,
-              pressed && vmReady && styles.buttonPressed,
-            ]}
-          >
-            <Text style={styles.okButtonLabel}>OK teks</Text>
-          </Pressable>
+              viewModelInstance={viewModelInstance}
+              riveViewRef={riveViewRef}
+            />
+          ))}
         </View>
 
         <View style={styles.buttonsRow}>
@@ -590,7 +352,7 @@ export default function RiveScreenImpl(): React.ReactElement {
         </View>
 
         <View style={styles.triggersSection}>
-          <Text style={styles.triggersSectionTitle}>Trigger lainnya</Text>
+          <Text style={styles.triggersSectionTitle}>Gesture triggers</Text>
           <View style={styles.triggersGrid}>
             {EXTRA_VM_TRIGGERS.map((t) => (
               <VmTriggerButton
@@ -606,50 +368,19 @@ export default function RiveScreenImpl(): React.ReactElement {
 
         {SHOW_VM_DEBUG ? (
           <View style={styles.debugPanel}>
-            <Text style={styles.debugTitle}>Debug (VM hook + SM number)</Text>
+            <Text style={styles.debugTitle}>Debug (VM)</Text>
             <Text style={styles.debugLine}>
               VM instance: {vmReady ? viewModelInstance?.instanceName ?? '(no name)' : '—'}
             </Text>
             <Text style={styles.debugLine}>
-              InputValueTreeHere (useRiveNumber): {fmt(riveNumberValue)}
-              {numberVmError ? ` | ERR: ${numberVmError.message}` : ''}
-            </Text>
-            <Text style={styles.debugLine}>
-              tree (useRiveNumber): {fmt(treeVmValue)}
-              {treeVmError ? ` | ERR: ${treeVmError.message}` : ''}
-            </Text>
-            <Text style={styles.debugLine}>
-              textDirection: {fmt(textDirectionVm)}
-              {textDirectionError ? ` | ERR: ${textDirectionError.message}` : ''}
-            </Text>
-            <Text style={styles.debugLine}>
-              textSize: {fmt(textSizeVm)}
-              {textSizeError ? ` | ERR: ${textSizeError.message}` : ''}
-            </Text>
-            <Text style={styles.debugLine}>
-              textInput: {fmt(textInputVm)}
-              {textInputError ? ` | ERR: ${textInputError.message}` : ''}
-            </Text>
-            <Text style={styles.debugLine}>
-              SM getNumberInputValue(InputValueTreeHere):{' '}
-              {smNumberDebug.error ? `ERR ${smNumberDebug.error}` : fmt(smNumberDebug.input)}
-            </Text>
-            <Text style={styles.debugLine}>
-              SM getNumberInputValue(tree):{' '}
-              {smNumberDebug.error ? `—` : fmt(smNumberDebug.tree)}
+              visameCtrl: {fmt(visameCtrlVm)}
+              {visameCtrlError ? ` | ERR: ${visameCtrlError.message}` : ''}
             </Text>
             <Text style={styles.debugLine}>
               ViewModels di file:{' '}
               {viewModelNamesInFile.length ? viewModelNamesInFile.join(', ') : '— (async…)'}
             </Text>
-            <Text style={styles.debugHint}>
-              Daftar lengkap trigger VM tidak diekspos oleh @rive-app/react-native (harus tahu nama lalu
-              triggerProperty). Cek Rive Editor, atau jalankan di Mac: npm run rive:strings --
-              assets/rive/Tree22.riv
-            </Text>
-            <Text style={styles.debugHint}>
-              Log Metro: `[Rive VM]` + `[Rive file]`. SM number tiap 1 detik.
-            </Text>
+            <Text style={styles.debugHint}>Log Metro: `[Rive VM]` + `[Rive file]`.</Text>
           </View>
         ) : null}
         </ScrollView>
@@ -745,13 +476,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
   },
-  okButtonWide: {
-    marginTop: 8,
-    paddingVertical: 14,
-    borderRadius: 12,
-    backgroundColor: '#2563eb',
-    alignItems: 'center',
-  },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -763,18 +487,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     flex: 1,
     paddingRight: 12,
-  },
-  textInputMultiline: {
-    minHeight: 88,
-    textAlignVertical: 'top',
-    backgroundColor: '#1e293b',
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.35)',
-    borderRadius: 12,
-    color: '#f8fafc',
-    fontSize: 16,
-    paddingHorizontal: 14,
-    paddingVertical: Platform.OS === 'ios' ? 12 : 10,
   },
   buttonsRow: {
     flexDirection: 'row',
